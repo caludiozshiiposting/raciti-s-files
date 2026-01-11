@@ -3,83 +3,224 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width,initial-scale=1" />
-  <title>raciti's file - upload e download</title>
-  <style>
-    body{font-family:system-ui,Arial;max-width:900px;margin:2rem auto;padding:1rem}
-    .file{display:flex;justify-content:space-between;padding:0.5rem 0;border-bottom:1px solid #eee}
-    button{margin-left:8px}
-  </style>
+  <title>raciti's file — condividi e scarica</title>
+  <link rel="stylesheet" href="/styles.css">
 </head>
 <body>
-  <h1>raciti's file</h1>
-  <p>Carica un file e chi visita il sito potrà aprirlo e scaricarlo.</p>
+  <header class="site-header">
+    <div class="container">
+      <h1>raciti's file</h1>
+      <p class="tagline">Carica, cerca e scarica file — semplice e carino.</p>
+    </div>
+  </header>
 
-  <form id="uploadForm">
-    <input type="file" name="file" id="fileInput" required />
-    <button type="submit">Carica</button>
-  </form>
+  <main class="container">
+    <section class="upload-section card">
+      <form id="uploadForm" class="upload-form">
+        <label class="file-label">
+          <input type="file" name="file" id="fileInput" required />
+          <span>Scegli un file</span>
+        </label>
+        <button type="submit" class="btn">Carica</button>
+      </form>
+      <div id="uploadStatus" class="muted"></div>
+    </section>
 
-  <h2>File disponibili</h2>
-  <div id="filesList">Caricamento...</div>
+    <section class="searchbar card">
+      <input id="searchInput" placeholder="Cerca i file per nome..." aria-label="Cerca i file" />
+      <div class="controls">
+        <select id="sortSelect" title="Ordina">
+          <option value="new">Più recenti</option>
+          <option value="old">Più vecchi</option>
+          <option value="size">Per dimensione</option>
+        </select>
+        <button id="refreshBtn" class="btn small">Aggiorna</button>
+      </div>
+    </section>
+
+    <section>
+      <h2>File disponibili</h2>
+      <div id="filesList" class="grid">Caricamento...</div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container">Made with ♥ — raciti's file</div>
+  </footer>
+
+  <div id="previewModal" class="modal hidden" role="dialog" aria-hidden="true">
+    <div class="modal-content">
+      <button id="closePreview" class="close">✕</button>
+      <div id="previewInner"></div>
+    </div>
+  </div>
 
   <script>
-    const filesList = document.getElementById('filesList');
+    const filesListEl = document.getElementById('filesList');
+    const searchInput = document.getElementById('searchInput');
+    const sortSelect = document.getElementById('sortSelect');
+    const refreshBtn = document.getElementById('refreshBtn');
+    const uploadForm = document.getElementById('uploadForm');
+    const uploadStatus = document.getElementById('uploadStatus');
+    const previewModal = document.getElementById('previewModal');
+    const previewInner = document.getElementById('previewInner');
+    const closePreview = document.getElementById('closePreview');
+
+    let files = [];
+    let filtered = [];
+
+    function friendlyName(filename) {
+      // rimuove prefisso timestamp tipo 1634234234-filename.ext
+      return decodeURIComponent(filename).replace(/^\d+-/, '');
+    }
+
+    function formatSize(bytes){
+      if (bytes < 1024) return bytes + ' B';
+      if (bytes < 1024*1024) return (bytes/1024).toFixed(1) + ' KB';
+      return (bytes/(1024*1024)).toFixed(1) + ' MB';
+    }
+
     async function loadFiles(){
-      filesList.textContent = 'Caricamento...';
+      filesListEl.textContent = 'Caricamento...';
       try{
         const res = await fetch('/files/list');
-        const files = await res.json();
-        if (!files.length) {
-          filesList.innerHTML = '<p>Nessun file caricato.</p>';
-          return;
-        }
-        filesList.innerHTML = '';
-        files.forEach(f=>{
-          const el = document.createElement('div');
-          el.className = 'file';
-          const left = document.createElement('div');
-          left.innerHTML = `<strong>${decodeURIComponent(f.filename)}</strong><br><small>${(f.size/1024).toFixed(1)} KB — ${new Date(f.uploadedAt).toLocaleString()}</small>`;
-          const right = document.createElement('div');
-          const a = document.createElement('a');
-          a.href = f.url;
-          a.textContent = 'Apri / Scarica';
-          a.target = '_blank';
-          right.appendChild(a);
-          el.appendChild(left);
-          el.appendChild(right);
-          filesList.appendChild(el);
-        });
-      }catch(err){
-        filesList.textContent = 'Errore nel caricamento della lista';
+        files = await res.json();
+        applyFilters();
+      }catch(e){
+        filesListEl.textContent = 'Errore nel caricamento della lista';
       }
     }
-    document.getElementById('uploadForm').addEventListener('submit', async (e) => {
+
+    function applyFilters(){
+      const q = (searchInput.value || '').trim().toLowerCase();
+      filtered = files.filter(f => friendlyName(f.filename).toLowerCase().includes(q));
+
+      const sort = sortSelect.value;
+      filtered.sort((a,b) => {
+        if (sort === 'size') return b.size - a.size;
+        const da = new Date(a.uploadedAt);
+        const db = new Date(b.uploadedAt);
+        return sort === 'old' ? da - db : db - da;
+      });
+
+      renderList();
+    }
+
+    function renderList(){
+      if (!filtered.length) {
+        filesListEl.innerHTML = '<p class="muted">Nessun file trovato.</p>';
+        return;
+      }
+      filesListEl.innerHTML = '';
+      filtered.forEach(f => {
+        const card = document.createElement('article');
+        card.className = 'file-card';
+
+        const left = document.createElement('div');
+        left.className = 'file-info';
+        const name = document.createElement('div');
+        name.className = 'file-name';
+        name.textContent = friendlyName(f.filename);
+        const meta = document.createElement('div');
+        meta.className = 'file-meta';
+        meta.textContent = `${formatSize(f.size)} — ${new Date(f.uploadedAt).toLocaleString()}`;
+        left.appendChild(name);
+        left.appendChild(meta);
+
+        const actions = document.createElement('div');
+        actions.className = 'file-actions';
+        const open = document.createElement('a');
+        open.href = f.url;
+        open.target = '_blank';
+        open.className = 'btn small';
+        open.textContent = 'Apri / Scarica';
+        actions.appendChild(open);
+
+        // Preview button for images and pdfs
+        const ext = f.filename.split('.').pop().toLowerCase();
+        if (['png','jpg','jpeg','gif','webp','pdf'].includes(ext)){
+          const previewBtn = document.createElement('button');
+          previewBtn.className = 'btn ghost small';
+          previewBtn.textContent = 'Anteprima';
+          previewBtn.addEventListener('click', (e)=>{
+            e.preventDefault();
+            openPreview(f);
+          });
+          actions.appendChild(previewBtn);
+        }
+
+        card.appendChild(left);
+        card.appendChild(actions);
+        filesListEl.appendChild(card);
+      });
+    }
+
+    function openPreview(f){
+      previewInner.innerHTML = '';
+      const ext = f.filename.split('.').pop().toLowerCase();
+      if (['png','jpg','jpeg','gif','webp'].includes(ext)){
+        const img = document.createElement('img');
+        img.src = f.url;
+        img.alt = friendlyName(f.filename);
+        img.className = 'preview-image';
+        previewInner.appendChild(img);
+      } else if (ext === 'pdf'){
+        const iframe = document.createElement('iframe');
+        iframe.src = f.url;
+        iframe.className = 'preview-pdf';
+        previewInner.appendChild(iframe);
+      } else {
+        previewInner.textContent = 'Anteprima non disponibile.';
+      }
+      previewModal.classList.remove('hidden');
+      previewModal.setAttribute('aria-hidden','false');
+    }
+
+    closePreview.addEventListener('click', ()=>{
+      previewModal.classList.add('hidden');
+      previewModal.setAttribute('aria-hidden','true');
+      previewInner.innerHTML = '';
+    });
+
+    // Upload
+    uploadForm.addEventListener('submit', async (e)=>{
       e.preventDefault();
       const input = document.getElementById('fileInput');
       if (!input.files.length) return alert('Seleziona un file');
       const fd = new FormData();
       fd.append('file', input.files[0]);
-      const btn = e.submitter || e.target.querySelector('button');
+      const btn = uploadForm.querySelector('button');
       btn.disabled = true;
       btn.textContent = 'Caricamento...';
-      try {
+      uploadStatus.textContent = '';
+      try{
         const res = await fetch('/upload', { method: 'POST', body: fd });
         const j = await res.json();
-        if (res.ok) {
-          alert('Caricato: ' + j.originalname);
+        if (res.ok){
+          uploadStatus.textContent = `Caricato: ${j.originalname}`;
           input.value = '';
-          loadFiles();
+          await loadFiles();
         } else {
-          alert('Errore: ' + (j.error || JSON.stringify(j)));
+          uploadStatus.textContent = `Errore: ${j.error || JSON.stringify(j)}`;
         }
-      } catch (err) {
-        alert('Errore di rete');
-      } finally {
+      }catch(err){
+        uploadStatus.textContent = 'Errore di rete.';
+      }finally{
         btn.disabled = false;
         btn.textContent = 'Carica';
       }
     });
 
+    searchInput.addEventListener('input', ()=>{
+      // semplice debounce
+      clearTimeout(window._searchTimeout);
+      window._searchTimeout = setTimeout(applyFilters, 200);
+    });
+
+    sortSelect.addEventListener('change', applyFilters);
+    refreshBtn.addEventListener('click', loadFiles);
+
+    // inizializza
     loadFiles();
   </script>
 </body>
